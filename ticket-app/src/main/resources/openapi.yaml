@@ -1,0 +1,652 @@
+openapi: 3.0.3
+info:
+  title: Ticket Platform API
+  description: |
+    API para plataforma de venda de ingressos com autenticação JWT, gerenciamento de eventos e compras.
+    Implementa arquitetura DDD com Clean Architecture.
+  version: 1.0.0
+  contact:
+    name: Support
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+servers:
+  - url: http://localhost:8080
+    description: Servidor de desenvolvimento
+  - url: https://api.ticket-platform.com
+    description: Servidor de produção
+tags:
+  - name: Autenticação
+    description: Endpoints de autenticação e registro de usuários
+  - name: Eventos
+    description: Gerenciamento de eventos (listagem e detalhes)
+  - name: Compras
+    description: Gerenciamento de compras de ingressos
+  - name: Ingressos
+    description: Gerenciamento de ingressos
+security:
+  - bearerAuth: []
+paths:
+  /api/auth/login:
+    post:
+      tags:
+        - Autenticação
+      summary: Realizar login
+      description: Autentica um usuário e retorna token JWT de acesso
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthenticationRequest'
+            examples:
+              login_exemplo:
+                summary: Exemplo de login
+                value:
+                  username: "joao.silva"
+                  password: "senha123"
+      responses:
+        '200':
+          description: Login realizado com sucesso
+          headers:
+            X-Correlation-ID:
+              description: ID de correlação para rastreamento
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+              examples:
+                login_sucesso:
+                  summary: Resposta de login bem-sucedido
+                  value:
+                    accessToken: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+                    refreshToken: "dGhpcyBpcyBhIHR..."
+                    expiresIn: 86400000
+                    tokenType: "Bearer"
+        '400':
+          description: Requisição inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Credenciais inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/auth/register:
+    post:
+      tags:
+        - Autenticação
+      summary: Registrar usuário
+      description: Registra um novo usuário e retorna token JWT de acesso
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegisterRequest'
+            examples:
+              registro_exemplo:
+                summary: Exemplo de registro
+                value:
+                  username: "joao.silva"
+                  password: "senha123"
+                  email: "joao@example.com"
+      responses:
+        '200':
+          description: Usuário registrado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+        '400':
+          description: Usuário já existe ou dados inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/events:
+    get:
+      tags:
+        - Eventos
+      summary: Listar eventos
+      description: Lista todos os eventos disponíveis
+      operationId: listEvents
+      responses:
+        '200':
+          description: Lista de eventos retornada com sucesso
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventResponse'
+              examples:
+                eventos_exemplo:
+                  summary: Lista de eventos
+                  value:
+                    - id: "evt_123"
+                      name: "Show de Rock"
+                      description: "Melhores bandas de rock"
+                      venue: "Estádio Municipal"
+                      eventDate: "2024-12-31T20:00:00"
+                      totalCapacity: 10000
+                      availableTickets: 8500
+                      ticketPrice: 150.00
+                      isSoldOut: false
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Proibido - sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/events/{eventId}:
+    get:
+      tags:
+        - Eventos
+      summary: Buscar detalhes do evento
+      description: Retorna os detalhes de um evento específico
+      operationId: getEvent
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          description: Identificador único do evento
+          schema:
+            type: string
+            format: uuid
+            example: "evt_123"
+      responses:
+        '200':
+          description: Detalhes do evento retornados com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Proibido - sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Evento não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/purchases:
+    post:
+      tags:
+        - Compras
+      summary: Comprar ingressos
+      description: Realiza a compra de ingressos para um evento
+      operationId: purchaseTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseTicketRequest'
+            examples:
+              compra_exemplo:
+                summary: Exemplo de compra
+                value:
+                  eventId: "evt_123"
+                  customerId: "usr_456"
+                  quantity: 2
+      responses:
+        '200':
+          description: Compra realizada com sucesso
+          headers:
+            X-Correlation-ID:
+              description: ID de correlação para rastreamento
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseTicketResponse'
+        '400':
+          description: Dados inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Proibido - sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Evento não encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/purchases/{purchaseId}/confirm:
+    post:
+      tags:
+        - Compras
+      summary: Confirmar compra
+      description: Confirma uma compra de ingressos
+      operationId: confirmPurchase
+      parameters:
+        - name: purchaseId
+          in: path
+          required: true
+          description: Identificador único da compra
+          schema:
+            type: string
+            format: uuid
+            example: "prc_789"
+      responses:
+        '200':
+          description: Compra confirmada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseTicketResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Proibido - sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Compra não encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/purchases/{purchaseId}/cancel:
+    post:
+      tags:
+        - Compras
+      summary: Cancelar compra
+      description: Cancela uma compra de ingressos
+      operationId: cancelPurchase
+      parameters:
+        - name: purchaseId
+          in: path
+          required: true
+          description: Identificador único da compra
+          schema:
+            type: string
+            format: uuid
+            example: "prc_789"
+      responses:
+        '200':
+          description: Compra cancelada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseTicketResponse'
+        '401':
+          description: Não autorizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Proibido - sem permissão
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Compra não encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT obtido através do endpoint /api/auth/login
+  schemas:
+    AuthenticationRequest:
+      type: object
+      description: Requisição de autenticação
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: Nome do usuário
+          example: "joao.silva"
+        password:
+          type: string
+          description: Senha do usuário
+          format: password
+          example: "senha123"
+    AuthenticationResponse:
+      type: object
+      description: Resposta de autenticação com token JWT
+      required:
+        - accessToken
+        - refreshToken
+        - expiresIn
+        - tokenType
+      properties:
+        accessToken:
+          type: string
+          description: Token de acesso JWT
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+        refreshToken:
+          type: string
+          description: Token de atualização (opcional)
+          nullable: true
+          example: "dGhpcyBpcyBhIHR..."
+        expiresIn:
+          type: integer
+          format: int64
+          description: Tempo de expiração em milissegundos
+          example: 86400000
+        tokenType:
+          type: string
+          description: Tipo do token
+          example: "Bearer"
+    UserRegisterRequest:
+      type: object
+      description: Requisição de registro de usuário
+      required:
+        - username
+        - password
+        - email
+      properties:
+        username:
+          type: string
+          description: Nome do usuário
+          example: "joao.silva"
+        password:
+          type: string
+          description: Senha do usuário
+          format: password
+          example: "senha123"
+        email:
+          type: string
+          description: Email do usuário
+          format: email
+          example: "joao@example.com"
+    EventResponse:
+      type: object
+      description: Resposta com detalhes do evento
+      required:
+        - id
+        - name
+        - description
+        - venue
+        - eventDate
+        - totalCapacity
+        - availableTickets
+        - ticketPrice
+        - isSoldOut
+      properties:
+        id:
+          type: string
+          description: Identificador único do evento
+          example: "evt_123"
+        name:
+          type: string
+          description: Nome do evento
+          example: "Show de Rock"
+        description:
+          type: string
+          description: Descrição do evento
+          example: "Melhores bandas de rock"
+        venue:
+          type: string
+          description: Local do evento
+          example: "Estádio Municipal"
+        eventDate:
+          type: string
+          format: date-time
+          description: Data e hora do evento
+          example: "2024-12-31T20:00:00"
+        totalCapacity:
+          type: integer
+          format: int32
+          description: Capacidade total do local
+          example: 10000
+        availableTickets:
+          type: integer
+          format: int32
+          description: Ingressos disponíveis
+          example: 8500
+        ticketPrice:
+          type: number
+          format: decimal
+          description: Preço do ingresso
+          example: 150.00
+        isSoldOut:
+          type: boolean
+          description: Indica se o evento está esgotado
+          example: false
+    PurchaseTicketRequest:
+      type: object
+      description: Requisição de compra de ingressos
+      required:
+        - eventId
+        - customerId
+        - quantity
+      properties:
+        eventId:
+          type: string
+          description: Identificador do evento
+          example: "evt_123"
+        customerId:
+          type: string
+          description: Identificador do cliente
+          example: "usr_456"
+        quantity:
+          type: integer
+          format: int32
+          description: Quantidade de ingressos
+          minimum: 1
+          example: 2
+    PurchaseTicketResponse:
+      type: object
+      description: Resposta de compra de ingressos
+      required:
+        - purchaseId
+        - eventId
+        - customerId
+        - ticketCount
+        - totalAmount
+        - status
+        - purchaseDate
+      properties:
+        purchaseId:
+          type: string
+          description: Identificador da compra
+          example: "prc_789"
+        eventId:
+          type: string
+          description: Identificador do evento
+          example: "evt_123"
+        customerId:
+          type: string
+          description: Identificador do cliente
+          example: "usr_456"
+        ticketCount:
+          type: integer
+          format: int32
+          description: Quantidade de ingressos comprados
+          example: 2
+        totalAmount:
+          type: number
+          format: decimal
+          description: Valor total da compra
+          example: 300.00
+        status:
+          type: string
+          description: Status da compra
+          enum:
+            - PENDING
+            - CONFIRMED
+            - CANCELLED
+            - REFUNDED
+          example: "PENDING"
+        purchaseDate:
+          type: string
+          format: date-time
+          description: Data e hora da compra
+          example: "2024-01-15T10:30:00"
+    PurchaseResponse:
+      type: object
+      description: Resposta com detalhes da compra
+      required:
+        - id
+        - eventId
+        - customerId
+        - ticketCount
+        - totalAmount
+        - status
+        - purchaseDate
+      properties:
+        id:
+          type: string
+          description: Identificador da compra
+          example: "prc_789"
+        eventId:
+          type: string
+          description: Identificador do evento
+          example: "evt_123"
+        customerId:
+          type: string
+          description: Identificador do cliente
+          example: "usr_456"
+        ticketCount:
+          type: integer
+          format: int32
+          description: Quantidade de ingressos
+          example: 2
+        totalAmount:
+          type: number
+          format: decimal
+          description: Valor total
+          example: 300.00
+        status:
+          type: string
+          description: Status da compra
+          enum:
+            - PENDING
+            - CONFIRMED
+            - CANCELLED
+            - REFUNDED
+          example: "CONFIRMED"
+        purchaseDate:
+          type: string
+          format: date-time
+          description: Data e hora da compra
+          example: "2024-01-15T10:30:00"
+    ErrorResponse:
+      type: object
+      description: Resposta de erro padrão
+      required:
+        - message
+        - code
+        - timestamp
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Data e hora do erro
+          example: "2024-01-15T10:30:45.123"
+        status:
+          type: integer
+          format: int32
+          description: Código de status HTTP
+          example: 400
+        error:
+          type: string
+          description: Descrição do erro
+          example: "Bad Request"
+        message:
+          type: string
+          description: Mensagem de erro detalhada
+          example: "Dados inválidos na requisição"
+        path:
+          type: string
+          description: Caminho da requisição
+          example: "/api/purchases"

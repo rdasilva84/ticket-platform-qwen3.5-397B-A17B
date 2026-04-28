@@ -1,0 +1,210 @@
+services:
+  # MongoDB para Ticket App
+  mongodb-ticket-app:
+    image: mongo:7.0
+    container_name: ticket-mongodb
+    restart: unless-stopped
+    ports:
+      - "${MONGODB_TICKET_PORT:-27017}:27017"
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_TICKET_DATABASE}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_TICKET_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_TICKET_PASSWORD}
+    volumes:
+      - mongodb-ticket-app-data:/data/db
+      - mongodb-ticket-app-config:/data/configdb
+    networks:
+      - ticket-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/${MONGODB_TICKET_DATABASE} --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # MongoDB para Payment Processor
+  mongodb-payment-processor:
+    image: mongo:7.0
+    container_name: payment-mongodb
+    restart: unless-stopped
+    ports:
+      - "${MONGODB_PAYMENT_PORT:-27018}:27017"
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_PAYMENT_DATABASE}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_PAYMENT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PAYMENT_PASSWORD}
+    volumes:
+      - mongodb-payment-processor-data:/data/db
+      - mongodb-payment-processor-config:/data/configdb
+    networks:
+      - ticket-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/${MONGODB_PAYMENT_DATABASE} --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  # Redis - Cache e sessões
+  redis:
+    image: redis:7.2-alpine
+    container_name: ticket-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - ticket-network
+    depends_on:
+      - mongodb-ticket-app
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # RabbitMQ - Mensageria
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: ticket-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - ticket-network
+    depends_on:
+      - redis
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Ticket App - Aplicação principal
+  ticket-app:
+    build:
+      context: .
+      dockerfile: Dockerfile.ticket-app
+    container_name: ticket-app
+    restart: unless-stopped
+    ports:
+      - "${TICKET_APP_PORT:-8080}:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - MONGODB_URI=${MONGODB_TICKET_URI}
+      - MONGODB_DATABASE=${MONGODB_TICKET_DATABASE}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - SPRING_RABBITMQ_HOST=${RABBITMQ_HOST}
+      - SPRING_RABBITMQ_PORT=${RABBITMQ_PORT}
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - RABBITMQ_HOST=${RABBITMQ_HOST}
+      - RABBITMQ_PORT=${RABBITMQ_PORT}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - SERVER_PORT=8080
+      - JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS}
+    volumes:
+      - ticket-logs:/app/logs
+    networks:
+      - ticket-network
+    depends_on:
+      mongodb-ticket-app:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Payment Processor - Processador de pagamentos
+  payment-processor:
+    build:
+      context: .
+      dockerfile: Dockerfile.payment-processor
+    container_name: payment-processor
+    restart: unless-stopped
+    ports:
+      - "${PAYMENT_APP_PORT:-8081}:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - MONGODB_URI=${MONGODB_PAYMENT_INTERNAL_URI}
+      - MONGODB_DATABASE=${MONGODB_PAYMENT_DATABASE}
+      - REDIS_HOST=${REDIS_HOST}
+      - REDIS_PORT=${REDIS_PORT}
+      - SPRING_RABBITMQ_HOST=${RABBITMQ_HOST}
+      - SPRING_RABBITMQ_PORT=${RABBITMQ_PORT}
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - RABBITMQ_HOST=${RABBITMQ_HOST}
+      - RABBITMQ_PORT=${RABBITMQ_PORT}
+      - RABBITMQ_USERNAME=${RABBITMQ_USERNAME}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SERVER_PORT=8080
+      - JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS}
+    volumes:
+      - payment-logs:/app/logs
+    networks:
+      - ticket-network
+    depends_on:
+      mongodb-payment-processor:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Frontend - Next.js
+  frontend:
+    build:
+      context: ./web-app
+      dockerfile: Dockerfile
+    container_name: ticket-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_API_URL=http://ticket-app:8080
+    networks:
+      - ticket-network
+    depends_on:
+      - ticket-app
+
+networks:
+  ticket-network:
+    driver: bridge
+    name: ticket-platform-network
+
+volumes:
+  # MongoDB Ticket App
+  mongodb-ticket-app-data:
+    name: ticket-mongodb-data
+  mongodb-ticket-app-config:
+    name: ticket-mongodb-config
+  
+  # MongoDB Payment Processor
+  mongodb-payment-processor-data:
+    name: payment-mongodb-data
+  mongodb-payment-processor-config:
+    name: payment-mongodb-config
+  
+  # Outros volumes
+  redis_data:
+    name: ticket-redis-data
+  rabbitmq_data:
+    name: ticket-rabbitmq-data
+  ticket-logs:
+    name: ticket-app-logs
+  payment-logs:
+    name: payment-processor-logs

@@ -1,0 +1,30 @@
+# Override file for development
+# Usage: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+
+version: '3.8'
+
+services:
+  ticket-app:
+    volumes:
+      - ./ticket-app/src:/app/src
+      - ./ticket-app/build.gradle.kts:/app/build.gradle.kts
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev,docker
+      - DEBUG=true
+
+  payment-processor:
+    volumes:
+      - ./payment-processor/src:/app/src
+      - ./payment-processor/build.gradle.kts:/app/build.gradle.kts
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev,docker
+      - DEBUG=true
+
+  frontend:
+    volumes:
+      - ./web-app/src:/app/src
+      - ./web-app/public:/app/public
+    environment:
+      - NODE_ENV=development
+      - WATCHPACK_POLLING=true
+    command: npm run dev

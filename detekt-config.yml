@@ -1,0 +1,8 @@
+config:
+  validation: true
+  warningsAsErrors: false
+
+build:
+  maxIssues: 0
+  excludeCorrectable: false
+  weights:
